@@ -7,7 +7,7 @@ Read ``environment.md`` beside this file for the rules, helpers, and first impro
 episode state in ``reset``. The constructor takes no arguments.
 """
 
-from sandbox.crane import action, me, tile, visible
+from sandbox.crane import action, me, tile, visible, zone
 from sandbox.observation_types import AxialPosition, SkirmishAction, SkirmishObservation
 
 
@@ -22,39 +22,220 @@ class Agent:
     def act(self, observation: SkirmishObservation) -> SkirmishAction:
         # The enemies this unit can see.
         enemies = visible.enemies(observation)
+        allies = visible.allies(observation)
 
-        if not enemies:
-            # At the beginning of a default skirmish match, units sit apart and see no enemies.
-            # me.direction is the digit toward the enemy side, so this unit heads that way.
-            forward = me.direction(observation)
+        # This unit's current {"q": ..., "r": ...} position.
+        here = me.position(observation)
 
-            # legal_steps lists the single steps allowed by the mask. Checking membership keeps
-            # this order legal when a wall, ally, or enemy blocks the way.
-            if forward in action.legal_steps(observation):
-                return action.move(forward)
+        unit_type = me.unit_type(observation)
+        unit_id = me.unit_id(observation)
+        hit_points = me.hit_points(observation)
 
-            # TODO(you): this unit stands still when something blocks the way.
-            # It may still attack, but can you choose a better response?
-            return action.stay()
+        # Find this unit's assigned capture zone.
+        unit_number = int(unit_id.split("_")[-1])
+        zone_number = unit_number // 2
+
+        if zone_number > 2:
+            zone_number = 2
+
+        # Cavalry 0-1 pressure the left zone.
+        # Cavalry 2-3 charge toward the middle zone.
+        # Cavalry 4-5 pressure the right zone.
+        zones = zone.zones(observation)
+        target_zone = zones[zone_number]
+        zone_center = target_zone["center"]
+        zone_tiles = target_zone["tiles"]
+
+        # The closest enemy in sight. min returns the enemy dictionary, not the distance.
+        nearest = None
+        nearest_distance = 100
+
+        for enemy in enemies:
+            enemy_distance = tile.distance(here, enemy["position"])
+
+            if enemy_distance < nearest_distance:
+                nearest = enemy
+                nearest_distance = enemy_distance
+
+        # Find the closest enemy cavalry.
+        nearest_enemy_cavalry = None
+        enemy_cavalry_distance = 100
+
+        for enemy in enemies:
+            if "cavalry" in enemy["unit_id"]:
+                enemy_distance = tile.distance(here, enemy["position"])
+
+                if enemy_distance < enemy_cavalry_distance:
+                    nearest_enemy_cavalry = enemy
+                    enemy_cavalry_distance = enemy_distance
+
+        # Find the closest friendly cavalry to help support the archers.
+        nearest_friendly_cavalry = None
+        friendly_cavalry_distance = 100
+
+        for ally in allies:
+            if "cavalry" in ally["unit_id"]:
+                ally_distance = tile.distance(here, ally["position"])
+
+                if ally_distance < friendly_cavalry_distance:
+                    nearest_friendly_cavalry = ally
+                    friendly_cavalry_distance = ally_distance
 
         # TODO(you): walking toward the nearest enemy is the entire strategy, and it is weak.
         # An archer should shoot and back away, cavalry should swing wide for a flank, and a
         # footman should hold the line beside an ally. What should each of your units do?
 
-        # This unit's current {"q": ..., "r": ...} position.
-        here = me.position(observation)
+        # legal_paths includes complete paths, instead of only checking one step.
+        legal_paths = action.legal_paths(observation)
 
-        # The closest enemy in sight. min returns the enemy dictionary, not the distance.
-        nearest = min(enemies, key=lambda enemy: tile.distance(here, enemy["position"]))
+        best_path = 0
+        best_score = -10000
 
-        # The step that gets closest to the enemy, or 0 when no step gets closer.
-        step = self._step_toward(observation, nearest["position"])
+        for path_id in legal_paths:
+            end_position = tile.at_path_end(here, path_id)
+
+            distance_to_zone = tile.distance(end_position, zone_center)
+
+            distance_to_enemy = 100
+            if nearest is not None:
+                distance_to_enemy = tile.distance(
+                    end_position, nearest["position"]
+                )
+
+            path_score = 0
+
+            # Footmen focus on capturing and defending their assigned zone.
+            if unit_type == "footman":
+                path_score = -distance_to_zone * 3
+
+                if end_position in zone_tiles:
+                    path_score = path_score + 12
+
+                if distance_to_enemy <= 1:
+                    path_score = path_score + 3
+
+            # Archers stay near their cavalry and support them from a distance.
+            elif unit_type == "archer":
+                path_score = -abs(distance_to_zone - 2) * 2
+
+                # Follow friendly cavalry and try to stay 2-3 tiles away.
+                if nearest_friendly_cavalry is not None:
+                    distance_to_friendly_cavalry = tile.distance(
+                        end_position, nearest_friendly_cavalry["position"]
+                    )
+
+                    path_score = path_score - abs(
+                        distance_to_friendly_cavalry - 2
+                    ) * 4
+
+                    if distance_to_friendly_cavalry > 3:
+                        path_score = path_score - 2
+
+                # Attack enemies that are within archer range.
+                if distance_to_enemy <= 6:
+                    path_score = path_score + 3
+
+                # Avoid ending right next to an enemy.
+                if distance_to_enemy <= 1:
+                    path_score = path_score - 8
+
+                # Move away from enemy cavalry when they get dangerously close.
+                if nearest_enemy_cavalry is not None:
+                    enemy_cavalry_after_move = tile.distance(
+                        end_position, nearest_enemy_cavalry["position"]
+                    )
+
+                    if enemy_cavalry_after_move <= 3:
+                        path_score = path_score + enemy_cavalry_after_move * 4
+
+                    if enemy_cavalry_after_move <= 1:
+                        path_score = path_score - 10
+
+            # Cavalry move toward enemies and pressure capture zones.
+            elif unit_type == "cavalry":
+                path_score = -distance_to_zone * 2
+
+                # Middle cavalry are more aggressive and focus on charging forward.
+                if unit_number == 2 or unit_number == 3:
+                    path_score = path_score - distance_to_enemy * 1.5
+
+                    if distance_to_enemy <= 1:
+                        path_score = path_score + 8
+
+                # Left and right cavalry pressure their assigned zones.
+                else:
+                    if distance_to_enemy <= 1:
+                        path_score = path_score + 6
+
+                    if distance_to_enemy <= 3:
+                        path_score = path_score + 2
+
+                # Count nearby enemies to see if the cavalry is in serious danger.
+                nearby_enemies = 0
+
+                for enemy in enemies:
+                    enemy_distance = tile.distance(
+                        end_position, enemy["position"]
+                    )
+
+                    if enemy_distance <= 2:
+                        nearby_enemies = nearby_enemies + 1
+
+                # Cavalry should retreat only when they are in serious danger.
+                if hit_points <= 3 and nearby_enemies >= 1:
+                    path_score = path_score - 12
+
+                if hit_points <= 5 and nearby_enemies >= 3:
+                    path_score = path_score - 12
+
+                # Reward movement that can activate the cavalry charge.
+                movement_distance = tile.distance(here, end_position)
+
+                if movement_distance >= 3:
+                    path_score = path_score + 4
+
+            # Prefer staying when already holding a capture zone.
+            if end_position in zone_tiles:
+                path_score = path_score + 3
+
+            # Select the highest-scoring legal path.
+            if path_score > best_score:
+                best_score = path_score
+                best_path = path_id
 
         # Naming a target makes the strike prefer that enemy. Any visible enemy can be named,
         # so both orders below are legal.
-        if step == 0:
-            return action.stay(nearest["unit_id"], observation)
-        return action.move(step, nearest["unit_id"], observation)
+        attack_target = None
+        attack_distance = 100
+
+        if unit_type == "archer":
+            attack_range = 6
+        else:
+            attack_range = 1
+
+        final_position = tile.at_path_end(here, best_path)
+
+        for enemy in enemies:
+            enemy_distance = tile.distance(
+                final_position, enemy["position"]
+            )
+
+            if enemy_distance <= attack_range:
+                if enemy_distance < attack_distance:
+                    attack_distance = enemy_distance
+                    attack_target = enemy["unit_id"]
+
+        # Stay and attack, or move and attack.
+        if best_path == 0:
+            if attack_target is not None:
+                return action.stay(attack_target, observation)
+
+            return action.stay(observation=observation)
+
+        if attack_target is not None:
+            return action.move(best_path, attack_target, observation)
+
+        return action.move(best_path, observation=observation)
 
     def _step_toward(self, observation: SkirmishObservation, goal: AxialPosition) -> int:
         """Return the single step that most closes the gap to goal, or 0 when none does."""

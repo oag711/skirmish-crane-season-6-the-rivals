@@ -42,3 +42,15 @@ Test the connection with:
 ```console
 python -m sandbox llm
 ```
+
+Design Goal
+
+My goal is to have my army control the two left capture zones while responding to how the enemy plays. The footmen focus on holding their assigned zones, the archers stay near cavalry to support them from a distance, and the cavalry pressure the left and middle zones. Against aggressive opponents, my units should protect themselves when they are in danger, while against defensive opponents, they should keep pushing toward the capture zones instead of giving up control.
+
+Short Reflection
+
+After the Season 5 feedback, I wanted to improve how my units work together and focus more on capturing and holding zones. I changed the cavalry so they only retreat when they are in serious danger, and I changed the archers to stay near cavalry for support. I considered different strategies for each unit and chose a rule-based approach that scores legal movement paths based on capture zones, nearby enemies, and the cavalry's positions. This gives each unit a specific job, but it can also cause archers to move away from their assigned zones when following cavalry. I still need to test against different opponents to see how well the strategy performs.
+
+AI-Use Disclosure and Reflection
+
+I used ChatGPT to help review and improve my Python agent code. I checked the suggested code by reviewing the changes, comparing them with the environment instructions, and running the agent to look for errors. Using AI helped me understand how to improve the movement decisions for each unit, but I still needed to review the code and make sure the strategy matched what I wanted my army to do.
