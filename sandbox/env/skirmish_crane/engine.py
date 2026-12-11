@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from random import Random
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -360,18 +360,95 @@ class Match:
         activation = Activation(unit_id, start, unit.position, strike, killed_id, order.path)
         self.history.append(activation)
         self.activation_index += 1
+
         self._advance_after_activation()
         return activation
+
+    def _randomize_hazards(self) -> None:
+        """Move all wasteland hazards to new random passable tiles."""
+        tiles = [list(row) for row in self.battlefield.tiles]
+
+        hazard_positions = []
+        available_positions = []
+
+        occupied_positions = {
+            unit.position for unit in self.units.values()
+        }
+
+        for r, row in enumerate(tiles):
+            for q, current_tile in enumerate(row):
+                position = (q, r)
+
+                if current_tile.feature == "waste":
+                    hazard_positions.append(position)
+
+                elif (
+                    current_tile.passable
+                    and current_tile.feature == "none"
+                    and position not in occupied_positions
+                ):
+                    available_positions.append(position)
+
+        print("ROUND:", self.round)
+        print("HAZARDS BEFORE:", hazard_positions)
+
+        if len(hazard_positions) == 0:
+            print("NO HAZARDS FOUND TO MOVE")
+            return
+
+        if len(available_positions) < len(hazard_positions):
+            print("NOT ENOUGH AVAILABLE POSITIONS")
+            return
+
+        # Prefer positions that are not already occupied by hazards.
+        chosen_positions = self.battlefield_rng.sample(
+            available_positions,
+            len(hazard_positions),
+        )
+
+        for q, r in hazard_positions:
+            current_tile = tiles[r][q]
+            tiles[r][q] = Tile(current_tile.terrain, "none")
+
+        for q, r in chosen_positions:
+            current_tile = tiles[r][q]
+            tiles[r][q] = Tile(current_tile.terrain, "waste")
+
+        self.battlefield = replace(
+            self.battlefield,
+            tiles=tuple(tuple(row) for row in tiles),
+        )
+
+        new_hazards = [
+            (q, r)
+            for r, row in enumerate(self.battlefield.tiles)
+            for q, tile in enumerate(row)
+            if tile.feature == "waste"
+        ]
+
+        print("HAZARDS AFTER:", new_hazards)
 
     def _advance_after_activation(self) -> None:
         if self.current_unit_id is not None:
             return
+
         if self.config.capture:
-            self.capture_scores = score_capture(self.battlefield, self.units, self.capture_scores)
+            self.capture_scores = score_capture(
+                self.battlefield,
+                self.units,
+                self.capture_scores,
+            )
+
         remaining = _hit_points_by_side(self.units)
         eliminated = remaining["red"] == 0 or remaining["blue"] == 0
-        capture_won = self.config.capture and max(self.capture_scores.values()) >= self.config.capture_target
+
+        capture_won = (
+            self.config.capture
+            and max(self.capture_scores.values()) >= self.config.capture_target
+        )
+
         capped = self.round >= self.config.round_cap
+
         if self.config.capture and (eliminated or capture_won or capped):
             self.result = capture_result(
                 remaining,
@@ -380,12 +457,24 @@ class Match:
                 capture_won=capture_won,
                 capped=capped,
             )
+
         elif not self.config.capture and (eliminated or capped):
             self.result = elimination_result(
-                remaining, self.starting_hit_points, round_cap=capped and not eliminated
+                remaining,
+                self.starting_hit_points,
+                round_cap=capped and not eliminated,
             )
+
         if self.result is None:
             self.round += 1
+
+            print("ROUND STARTED:", self.round)
+            print("WASTELAND ENABLED:", self.config.wasteland)
+
+            # Randomize wasteland hazards when a new round begins.
+            if self.config.wasteland:
+                self._randomize_hazards()
+
             self.activation_order = self._draw_activation_order()
             self.activation_index = 0
 

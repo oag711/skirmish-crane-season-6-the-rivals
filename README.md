@@ -45,12 +45,12 @@ python -m sandbox llm
 
 Design Goal
 
-My goal is to have my army control the two left capture zones while responding to how the enemy plays. The footmen focus on holding their assigned zones, the archers stay near cavalry to support them from a distance, and the cavalry pressure the left and middle zones. Against aggressive opponents, my units should protect themselves when they are in danger, while against defensive opponents, they should keep pushing toward the capture zones instead of giving up control.
+Triad Tactician is designed to make the battlefield feel like a coordinated team fight instead of individual units acting on their own. Players should see footmen defending and capturing objectives, archers supporting allies from a distance, and cavalry moving between objectives to reinforce the team. Units should spread across the battlefield, respond to enemy threats, and compete for control of all three capture zones.
 
-Short Reflection
+Reflection
 
-After the Season 5 feedback, I wanted to improve how my units work together and focus more on capturing and holding zones. I changed the cavalry so they only retreat when they are in serious danger, and I changed the archers to stay near cavalry for support. I considered different strategies for each unit and chose a rule-based approach that scores legal movement paths based on capture zones, nearby enemies, and the cavalry's positions. This gives each unit a specific job, but it can also cause archers to move away from their assigned zones when following cavalry. I still need to test against different opponents to see how well the strategy performs.
+I considered several techniques to improve how my agents work together, including assigning different roles to each unit type, prioritizing objectives instead of chasing nearby enemies, and changing Wasteland hazard positions after each round. I chose these techniques because I wanted the units to make more strategic decisions and respond to changes on the battlefield. One tradeoff is that focusing on objectives can sometimes mean ignoring nearby enemies, while spreading units across the map can leave them more vulnerable if they become separated from their teammates. I also learned that updating the game state is not always enough because the browser needs to receive and display those changes.
 
 AI-Use Disclosure and Reflection
 
-I used ChatGPT to help review and improve my Python agent code. I checked the suggested code by reviewing the changes, comparing them with the environment instructions, and running the agent to look for errors. Using AI helped me understand how to improve the movement decisions for each unit, but I still needed to review the code and make sure the strategy matched what I wanted my army to do.
+I used ChatGPT as an AI tool while developing this project. It helped me understand and debug parts of the game code, including the round-based Wasteland hazard randomization in engine.py and the browser overlay updates in overlay.py and local-D_WBQu-l.js. I checked the suggested changes by running the project in the browser and observing whether the hazards moved to new hex positions after each round. Using AI was helpful for understanding errors and finding possible solutions, but I learned that testing the changes myself was an important part of the process.

@@ -108,8 +108,9 @@ def extract_overlay_static(env: Any) -> dict[str, Any]:
 def extract_overlay(env: Any) -> dict[str, Any]:
     """Extract one dynamic compact render state containing only JSON-native values.
 
-    Tile rows, zones, and the roster plan live in the recording header. Units and activations use
-    canonical player indexes, and every visibility entry is a roster-order base-64 bitmask.
+    Zones and the roster plan live in the recording header. Current tile rows, units, and
+    activations are sent with each frame. Units and activations use canonical player indexes,
+    and every visibility entry is a roster-order base-64 bitmask.
     """
     match = env.match
     field = match.battlefield
@@ -129,6 +130,7 @@ def extract_overlay(env: Any) -> dict[str, Any]:
     )
     return {
         "k": OVERLAY_VERSION,
+        "t": ["".join(TILE_CODES[tile.terrain, tile.feature] for tile in row) for row in field.tiles],
         "r": match.round,
         "c": [
             match.capture_scores["red"],
@@ -156,7 +158,7 @@ def extract_overlay(env: Any) -> dict[str, Any]:
 
 
 def decode_overlay(compact: Mapping[str, Any], static: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Validate and decode one dynamic replay frame with its static recording-header layout."""
+    """Decode one dynamic replay frame, using its tile rows or the static layout as a fallback."""
     if isinstance(compact, Mapping) and ({"p", "b"} & set(compact)):
         raise ValueError("compact overlay dynamic frame must not contain static layout data")
     if static is None:
@@ -167,7 +169,13 @@ def decode_overlay(compact: Mapping[str, Any], static: Mapping[str, Any] | None 
     if type(version) is not int or version != OVERLAY_VERSION:
         raise ValueError("compact overlay static data has an unsupported version")
     required_fields = {"k", "r", "c", "u", "a", "v", "e", "x", "o"}
-    if not isinstance(compact, Mapping) or set(compact) not in (required_fields, required_fields | {"d"}):
+    allowed_fields = (
+        required_fields,
+        required_fields | {"d"},
+        required_fields | {"t"},
+        required_fields | {"t", "d"},
+    )
+    if not isinstance(compact, Mapping) or set(compact) not in allowed_fields:
         raise ValueError("compact overlay dynamic frame has unexpected fields")
     if type(compact["k"]) is not int or compact["k"] != OVERLAY_VERSION:
         raise ValueError("compact overlay dynamic frame has an unsupported version")
@@ -182,7 +190,7 @@ def decode_overlay(compact: Mapping[str, Any], static: Mapping[str, Any] | None 
     if not isinstance(battlefield, Mapping) or set(battlefield) != {"s", "t", "z"}:
         raise ValueError("compact overlay battlefield is malformed")
     side = battlefield["s"]
-    rows = battlefield["t"]
+    rows = compact.get("t", battlefield["t"])
     zone_records = battlefield["z"]
     if type(side) is not int or side < 1 or side % 2 == 0:
         raise ValueError("compact overlay battlefield side must be a positive odd integer")

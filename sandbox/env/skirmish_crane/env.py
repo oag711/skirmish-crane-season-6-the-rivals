@@ -415,7 +415,7 @@ class SkirmishCraneEnv(AECEnv):
                 "visible_units": visible,
                 "round": round_number,
                 "capture": self._capture(),
-                "battlefield": self._battlefield_snapshot,
+                "battlefield": self._battlefield(),
                 "rosters": self._rosters_snapshot,
                 "parameters": self._parameters_snapshot,
             },
@@ -446,6 +446,10 @@ class SkirmishCraneEnv(AECEnv):
         agent = self.agent_selection
         before_capture = dict(self.match.capture_scores)
         activation = self.match.apply_order(self._order(action, agent))
+
+        # Refresh the battlefield so agents see any terrain changes.
+        self._battlefield_snapshot = self._battlefield()
+        
         self.last_activation = activation
         self.last_capture_changes = {
             side: self.match.capture_scores[side] - before_capture[side] for side in _SIDES
@@ -476,7 +480,7 @@ class SkirmishCraneEnv(AECEnv):
         """Return complete final team scores, or ``None`` before natural match completion."""
         if self.match.result is None:
             return None
-        # Terminal rewards reach only players still active on the final transition. The harness uses
+        # Terminal rewards reach only players active on the final transition. The harness uses
         # this complete mapping so previously killed units receive the same official team outcome.
         return {
             player: float(
